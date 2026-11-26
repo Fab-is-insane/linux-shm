@@ -1,0 +1,122 @@
+Screen {
+    background: $background;
+}
+
+TabbedContent {
+    height: 1fr;
+}
+
+TabPane {
+    padding: 0;
+}
+
+/* ---------------------------------------------------------------- overview */
+#ov {
+    height: 1fr;
+}
+
+#ov .row {
+    height: auto;
+}
+
+#ov .row.grow {
+    height: 1fr;
+}
+
+Panel {
+    width: 1fr;
+    border: round $primary 50%;
+    border-title-color: $text;
+    border-title-style: bold;
+    padding: 0 1;
+}
+
+#ov .row.grow Panel {
+    height: 1fr;
+}
+
+#insights {
+    width: 3fr;
+    border: round $accent 60%;
+}
+
+#topapps {
+    width: 2fr;
+}
+
+/* ---------------------------------------------------------------- apps */
+#appsview {
+    height: 1fr;
+}
+
+#apps-info {
+    height: 1;
+    padding: 0 1;
+    background: $boost;
+}
+
+#apps-filter {
+    height: 3;
+}
+
+#apps-table {
+    height: 1fr;
+}
+
+#apps-detail {
+    height: 1;
+    background: $boost;
+}
+
+/* ---------------------------------------------------------------- security */
+#secview {
+    padding: 0 1;
+}
+
+#sec-summary {
+    padding: 1 0 0 0;
+}
+
+#secview .section {
+    padding: 1 0 0 0;
+}
+
+#ports-table {
+    height: auto;
+    max-height: 16;
+}
+
+/* ---------------------------------------------------------------- history */
+#histview {
+    height: 1fr;
+}
+
+#hist-head {
+    height: auto;
+    padding: 0 1;
+    background: $boost;
+}
+
+HistoryChart {
+    border: round $primary 50%;
+    padding: 0 1;
+}
+
+HistoryChart:focus {
+    border: round $accent;
+}
+
+#hist-bottom {
+    height: 1fr;
+}
+
+#hist-moment {
+    width: 3fr;
+    padding: 0 1;
+    border: round $primary 30%;
+}
+
+#hist-events {
+    width: 2fr;
+    border: round $primary 30%;
+}

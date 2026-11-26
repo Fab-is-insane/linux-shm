@@ -1,1 +1,11 @@
-/__pycache__
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+*.lock

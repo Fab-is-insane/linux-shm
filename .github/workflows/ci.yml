@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Unit + UI tests
+        run: pytest -q
+      - name: Smoke - one-shot report
+        run: |
+          lshm report || test $? -le 2
+          lshm report --json --no-security | python -c "import json,sys; d=json.load(sys.stdin); print(d['health'], d['cpu_percent'])"
+      - name: Smoke - recorder writes history
+        run: |
+          timeout -s INT 25 lshm --db /tmp/h.db record --interval 5 || true
+          python -c "import sqlite3; n=sqlite3.connect('/tmp/h.db').execute('select count(*) from samples').fetchone()[0]; print(n, 'samples'); assert n >= 3"
+          lshm --db /tmp/h.db events --since 1h

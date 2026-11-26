@@ -1,0 +1,17 @@
+# Copy to ~/.config/lshm/config.toml and adjust.
+
+[thresholds]          # [warning, critical] in percent
+cpu = [70, 90]
+memory = [80, 95]
+swap = [50, 80]
+disk = [85, 95]
+
+[ui]
+refresh = 2           # seconds between dashboard updates
+
+[history]
+interval = 10         # seconds between recorded samples
+retention_days = 7    # older history is pruned automatically
+
+[security]
+interval = 60         # seconds between port / log / service scans

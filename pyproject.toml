@@ -7,7 +7,7 @@ name = "lshm"
 version = "0.2.0"
 description = "Linux System Health Monitor - a live terminal dashboard that groups usage by app, records history you can time-travel through, and watches basic security signals."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
     "textual>=1.0",

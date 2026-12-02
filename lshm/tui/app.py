@@ -173,12 +173,18 @@ class InsightsPanel(Panel):
 class TopAppsPanel(Panel):
     def build(self, apps: AppsSnapshot, width):
         t = Text()
-        t.append(f"{'APP':<22} {'KIND':<9} {'CPU':>6} {'MEM':>7}\n", style="bold dim")
+        # Fixed columns take 25 cells (kind 9 + cpu 6 + mem 7 + gaps); the name gets the rest,
+        # and the kind column is dropped on narrow panels so rows never wrap.
+        show_kind = width >= 44
+        name_w = max(width - (25 if show_kind else 15), 8)
+        kind_head = f"{'KIND':<9} " if show_kind else ""
+        t.append(f"{'APP':<{name_w}} {kind_head}{'CPU':>6} {'MEM':>7}\n", style="bold dim")
         fit = max(self.content_size.height - 1, 5)
         rows = sorted(apps.groups, key=lambda g: (g.cpu, g.mem), reverse=True)[:fit]
         for g in rows:
-            t.append(f"{g.label[:22]:<22} ")
-            t.append(f"{g.kind:<9} ", style="dim")
+            t.append(f"{g.label[:name_w]:<{name_w}} ")
+            if show_kind:
+                t.append(f"{g.kind:<9} ", style="dim")
             t.append(f"{g.cpu:5.1f}% {human_bytes(g.mem):>7}\n")
         return t
 
@@ -414,7 +420,8 @@ class AppsView(Vertical):
         if not hist:
             t.append(" no history yet (recorded every 30s while lshm runs)", style="dim")
         else:
-            w = max(self.size.width // 2 - 24, 10)
+            # Two sparklines share what's left after the label, "CPU"/"MEM" tags and peak values.
+            w = max((self.size.width - len(t.plain) - 34) // 2, 8)
             cpus = [h[1] for h in hist]
             mems = [h[2] for h in hist]
             t.append(" CPU ", style="dim")

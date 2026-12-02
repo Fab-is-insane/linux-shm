@@ -36,7 +36,7 @@ A live terminal dashboard for Linux that answers the questions `top`/`htop`/`bto
 
 ## Install
 
-Requires Linux and Python 3.9+.
+Requires Linux and Python 3.10+.
 
 ```bash
 # recommended: isolated install that puts `lshm` on your PATH
@@ -80,7 +80,7 @@ lshm install-service            # writes ~/.config/systemd/user/lshm-record.serv
 loginctl enable-linger $USER    # optional: keep recording while logged out
 ```
 
-Only one process records at a time. If the service is running, the dashboard just reads from it. By default it keeps a sample every 10 s (top apps every 30 s) for 7 days, stored at `~/.local/share/lshm/history.db`. That's about 5–10 MB a day.
+Only one process records at a time. If the service is running, the dashboard just reads from it. By default it keeps a sample every 10 s (top apps every 30 s) for 7 days, stored at `~/.local/share/lshm/history.db`. That's about 4–5 MB a day (around 30 MB for the default 7 days).
 
 ### Configuration
 

@@ -9,3 +9,7 @@ dist/
 *.db-wal
 *.db-shm
 *.lock
+
+# Course project report (kept local, not in the repo)
+CSET213_Project Report Structure and Formatting Guidelines.docx
+lshm Project Report.docx

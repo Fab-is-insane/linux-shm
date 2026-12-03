@@ -785,6 +785,7 @@ class LshmApp(App):
         self.lock: RecorderLock | None = None
         self.paused = False
         self._busy = {"collect": False, "security": False}
+        self._primed = False
         self.sec: SecuritySnapshot | None = None
         self.snap: SystemSnapshot | None = None
         self.apps_snap: AppsSnapshot | None = None
@@ -848,6 +849,11 @@ class LshmApp(App):
         try:
             apps = self.appcol.collect()
             snap = self.syscol.collect()  # after apps, so even the first CPU sample spans a real interval
+            if not self._primed:
+                # The first pass only primes the counters: its CPU figures cover a few milliseconds
+                # (they read as 99% with every app at 0%) and would be recorded as a "CPU critical" event.
+                self._primed = True
+                return
             if self.recorder:
                 self.recorder.on_system(snap, apps)
             self.call_from_thread(self._apply, snap, apps)

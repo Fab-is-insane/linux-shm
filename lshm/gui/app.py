@@ -57,6 +57,7 @@ class LshmApplication(Adw.Application):
         self.health = "…"
         self.hist = {k: deque(maxlen=HISTORY_LEN) for k in ("cpu", "mem", "disk", "net")}
         self._busy = {"collect": False, "security": False}
+        self._primed = False
         self._held = False
         self._told_background = False
         self._last_event_id = 0
@@ -179,6 +180,11 @@ class LshmApplication(Adw.Application):
         try:
             apps = self.appcol.collect()
             snap = self.syscol.collect()  # after apps, so even the first CPU sample spans a real interval
+            if not self._primed:
+                # The first pass only primes the counters: its CPU figures cover a few milliseconds
+                # (they read as 99% with every app at 0%) and would be recorded as a "CPU critical" event.
+                self._primed = True
+                return
             if self.recorder:
                 self.recorder.on_system(snap, apps)
             with self._engine_lock:

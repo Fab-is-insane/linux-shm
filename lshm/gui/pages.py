@@ -595,7 +595,8 @@ class SecurityPage(Adw.PreferencesPage):
         rows.clear()
         exposure_level = {"all interfaces": "warn", "interface": "info", "local": "dim"}
         for p in sec.service_ports:
-            row = action_row(f"{p.port}/{p.proto}", f"{p.addr}  ·  {p.process}  ·  first seen {ago(p.first_seen)}")
+            seen = f"first seen {datetime.fromtimestamp(p.first_seen):%d %b %H:%M}" if p.first_seen else "not recorded"
+            row = action_row(f"{p.port}/{p.proto}", f"{p.addr}  ·  {p.process}  ·  {seen}")
             if p.is_new:
                 row.add_suffix(badge("NEW", "crit"))
             row.add_suffix(badge(p.exposure, exposure_level[p.exposure]))
@@ -694,7 +695,7 @@ class HistoryPage(Gtk.Box):
         hint.set_margin_start(14)
         self.append(hint)
 
-        self.chart = HistoryChart(store)
+        self.chart = HistoryChart(store, win.app.cfg.history_interval)
         self.chart.set_margin_start(12)
         self.chart.set_margin_end(12)
         self.chart.connect("cursor-moved", self._moved)

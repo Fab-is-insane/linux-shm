@@ -103,7 +103,7 @@ tests/                    test_apps, test_security, test_store_recorder, test_vi
 
 - **Don't use `psutil.cpu_percent(None)` or `Process.cpu_percent()`.** Their baseline is stored per thread, and collection runs on Textual worker threads, so CPU would read 0 or be wrong. Diff `cpu_times` instead, as the collectors already do.
 - **Workers use a busy flag (`self._busy[...]`), not `exclusive=True`.** Collectors aren't thread-safe, and cancelling a running worker would let two runs overlap. A tick is skipped while the previous one is still running.
-- In `_collect`, apps are collected **before** system stats, so the first CPU sample covers a real interval.
+- In `_collect`, apps are collected **before** system stats, so the first CPU sample covers a real interval. The very first pass (TUI and GUI) only primes the counters and is discarded: it spans a few milliseconds, reads as ~99% CPU with every app at 0%, and used to be recorded as a false "CPU critical" event.
 - The TUI panels (`Panel.build(data, width)`) render at the current width. `TopAppsPanel` drops the KIND column below 44 columns, and the AppsView sparkline width is derived from the panel width. Check new layouts at 80 and 120+ columns.
 - `run_cmd` returns `(ok, output)` and never raises. Keep collectors exception-safe: a broken check must not kill the TUI or the recorder (`run_headless` catches and logs security-check errors).
 - Parsers (cgroup paths, sshd lines in syslog and ISO formats, `systemctl --failed`, OOM lines) are **pure functions with tests built from real-world samples**. When you fix a parser, add the input that broke it as a test case.
@@ -132,18 +132,18 @@ tests/                    test_apps, test_security, test_store_recorder, test_vi
 
 ## Project report (course deliverable)
 
-Both report `.docx` files are **gitignored on purpose**. They exist only on the owner's Windows PC, so a fresh clone (e.g. on Linux) won't have them. Don't un-ignore or commit them.
+The template and the report are **gitignored on purpose** (`.gitignore`), and the generator lives in `report/`, which is excluded locally through `.git/info/exclude`. None of it is in the repo: it exists only on the owner's Linux machine. Don't un-ignore or commit any of it.
 
-- `CSET213_Project Report Structure and Formatting Guidelines.docx` is the university's template and guidelines: Times New Roman, 16/14/12 pt headings and body, 1.5 line spacing, justified text, 2.5 cm margins, and 10 chapters in a fixed order.
-- `lshm Project Report.docx` is the generated report (31 pages): title page, acknowledgement, abstract and TOC, then chapters 1–8, References, and the Appendix.
-- It was generated on the owner's Windows PC by a `docx` (npm) script that is **not in this repo**. To change it here, edit the .docx directly (unzip, edit `word/document.xml`, re-zip) or ask the owner. The TOC page numbers are typed in, not a Word field, so re-check them after edits that change pagination.
-- Placeholders the owner still has to fill: `<Course Name>`, `<Team Member 1-3>`, `<Faculty Name(s)>` / `<Faculty Name>`, `<Student Name N>` / `<Enrolment No.>`.
-- The screenshots in the report were taken on Windows, and the History screenshot uses generated demo data (the captions say so). Retaking them on Linux would show cgroup app grouping properly.
+- `CSET213_Project Report Structure and Formatting Guidelines.docx` (repo root) is the university's template. Follow it strictly: A4, 2.5 cm margins, Times New Roman; "CHAPTER n" + title 16 pt bold centred, sections `n.m.` 14 pt bold, subsections `n.m.k.` 12 pt bold; body 12 pt justified at 1.5 spacing; figure and table numbers + captions centred, 11 pt bold (table captions above, figure captions below); page numbers centred in the footer starting at Chapter 1; references alphabetical, numbered, single-spaced with a 10 mm hanging indent; acknowledgement and abstract at most 250 words; TOC lists the 10 chapters with page numbers; each chapter starts on a new page.
+- `lshm Project Report.docx` (repo root, 33 pages) is **generated, never edited by hand**: change `report/build.js` and rebuild with `report/build.sh` (needs `.venv`, node, LibreOffice and poppler). The build runs `report/facts.py` (test counts per file, module sizes and library versions, read from the code), builds the .docx with the `docx` npm package, renders it to PDF and fills the TOC page numbers from where each chapter actually starts (two passes). Code snippets are read from the source files (`pyDef`), and figures are referenced by key (`fig("overview")`): the build fails if a figure's number doesn't match `ORDER`.
+- Screenshots: `report/shots.py` (run with `gtk4-broadwayd :7` running) starts a demo app `app-demo-cpuhog.scope` (three `yes` processes), runs the desktop app headlessly until it proposes the CPU fix (about 2 min), applies it and saves every page to `report/figures/`. `report/make_figures.py` (needs cairosvg) draws the architecture, wireframe and fix-lifecycle diagrams and the TUI screenshots from that run's history.
+- When the app changes, update the report in the same change: the affected chapter text in `build.js`, the screenshots if the UI changed, then `report/build.sh`.
+- Placeholders the owner still has to fill (in `D` at the top of `build.js`): `<Course Name>`, `<Team Member 1-3>`, `<Faculty Name(s)>`, `<Student Name N> <Enrol No.>`.
 
 ## Pending work / status (update as things change)
 
-- [ ] **CI: check the first run of the 3.10/3.12 matrix** (pushed in `4da6d42`). Once it is green on Ubuntu, update report Section 5.2 ("Compatibility Checks") and the objectives table in Section 7.3 (they currently say "run pending").
+- [x] CI is green on Ubuntu with Python 3.10 and 3.12 (runs for `4da6d42` and `c131a2e`).
 - [x] Verified on Debian 13 (GNOME, systemd 257, kernel 6.12): full test suite, `report`, `record`, lock, `events`, `perms`, `install-service` unit (`systemd-analyze verify`), app grouping, PSI, SSH/OOM without `adm` (now reported as "not available" instead of 0).
 - [ ] Not yet verified: SSH/OOM parsing *with* `adm` or sudo; snaps, flatpaks and containers; the desktop app on Ubuntu 24.04, and on a real GNOME session (launcher entry, notifications, background mode). It was tested headlessly via Broadway only.
-- [ ] The project report still describes the terminal app only and has Windows screenshots; it needs a section and screenshots for the LSHM desktop app and fixes.
+- [x] Project report regenerated from the template for the desktop app, with screenshots from a real run on Debian 13. Fill in the placeholders above.
 - Roadmap ideas from the README: per-app network usage (eBPF/nethogs-style), disk-full ETA and memory-leak detection from history, webhook notifications.

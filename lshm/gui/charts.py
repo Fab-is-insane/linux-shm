@@ -183,9 +183,10 @@ class HistoryChart(Gtk.DrawingArea):
     SECTIONS = [("CPU", "cpu", 100.0, 3), ("Memory", "mem", 100.0, 3), ("Disk", "disk", None, 2),
                 ("Network", "net", None, 2)]
 
-    def __init__(self, store) -> None:
+    def __init__(self, store, sample_interval: float = 10.0) -> None:
         super().__init__()
         self.store = store
+        self.sample_interval = sample_interval  # a column narrower than this would show gaps
         self.span_idx = 1
         self.end = time.time()
         self.follow = True
@@ -225,7 +226,7 @@ class HistoryChart(Gtk.DrawingArea):
 
     @property
     def ncols(self) -> int:
-        return max(int(self._plot()[1] // 3), 10)
+        return max(min(int(self._plot()[1] // 3), int(self.span / self.sample_interval)), 10)
 
     @property
     def bucket_width(self) -> float:

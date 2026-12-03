@@ -138,12 +138,12 @@ The template and the report are **gitignored on purpose** (`.gitignore`), and th
 - `lshm Project Report.docx` (repo root, 33 pages) is **generated, never edited by hand**: change `report/build.js` and rebuild with `report/build.sh` (needs `.venv`, node, LibreOffice and poppler). The build runs `report/facts.py` (test counts per file, module sizes and library versions, read from the code), builds the .docx with the `docx` npm package, renders it to PDF and fills the TOC page numbers from where each chapter actually starts (two passes). Code snippets are read from the source files (`pyDef`), and figures are referenced by key (`fig("overview")`): the build fails if a figure's number doesn't match `ORDER`.
 - Screenshots: `report/shots.py` (run with `gtk4-broadwayd :7` running) starts a demo app `app-demo-cpuhog.scope` (three `yes` processes), runs the desktop app headlessly until it proposes the CPU fix (about 2 min), applies it and saves every page to `report/figures/`. `report/make_figures.py` (needs cairosvg) draws the architecture, wireframe and fix-lifecycle diagrams and the TUI screenshots from that run's history.
 - When the app changes, update the report in the same change: the affected chapter text in `build.js`, the screenshots if the UI changed, then `report/build.sh`.
-- Placeholders the owner still has to fill (in `D` at the top of `build.js`): `<Course Name>`, `<Team Member 1-3>`, `<Faculty Name(s)>`, `<Student Name N> <Enrol No.>`.
+- Solo project: author, enrolment number, supervisor and course (Linux and Shell Programming, CSET213) are set in `D` at the top of `build.js`. No placeholders remain.
 
 ## Pending work / status (update as things change)
 
 - [x] CI is green on Ubuntu with Python 3.10 and 3.12 (runs for `4da6d42` and `c131a2e`).
 - [x] Verified on Debian 13 (GNOME, systemd 257, kernel 6.12): full test suite, `report`, `record`, lock, `events`, `perms`, `install-service` unit (`systemd-analyze verify`), app grouping, PSI, SSH/OOM without `adm` (now reported as "not available" instead of 0).
 - [ ] Not yet verified: SSH/OOM parsing *with* `adm` or sudo; snaps, flatpaks and containers; the desktop app on Ubuntu 24.04, and on a real GNOME session (launcher entry, notifications, background mode). It was tested headlessly via Broadway only.
-- [x] Project report regenerated from the template for the desktop app, with screenshots from a real run on Debian 13. Fill in the placeholders above.
+- [x] Project report regenerated from the template for the desktop app, with screenshots from a real run on Debian 13; all details filled in.
 - Roadmap ideas from the README: per-app network usage (eBPF/nethogs-style), disk-full ETA and memory-leak detection from history, webhook notifications.

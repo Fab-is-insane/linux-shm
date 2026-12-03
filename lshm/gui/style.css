@@ -1,0 +1,57 @@
+/* LSHM desktop app. Colours come from libadwaita's named colours, so light and dark both work. */
+
+.card.stat {
+  padding: 14px 16px;
+}
+
+.stat-value {
+  font-size: 20pt;
+  font-weight: 800;
+  font-feature-settings: "tnum";
+}
+
+.numeric {
+  font-feature-settings: "tnum";
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: smaller;
+  font-weight: bold;
+}
+
+.badge.ok { color: @success_color; background-color: alpha(@success_color, 0.15); }
+.badge.info { color: @accent_color; background-color: alpha(@accent_color, 0.15); }
+.badge.warn { color: @warning_color; background-color: alpha(@warning_color, 0.18); }
+.badge.crit { color: @error_color; background-color: alpha(@error_color, 0.15); }
+.badge.dim { color: alpha(currentColor, 0.6); background-color: alpha(currentColor, 0.08); }
+
+.level-ok { color: @success_color; }
+.level-info { color: @accent_color; }
+.level-warn { color: @warning_color; }
+.level-crit { color: @error_color; }
+
+.table-header {
+  font-weight: bold;
+  font-size: smaller;
+  opacity: 0.7;
+  padding: 6px 12px;
+}
+
+.table-row {
+  padding: 4px 12px;
+}
+
+.sidebar-status {
+  padding: 12px;
+}
+
+.history-chart {
+  background-color: alpha(currentColor, 0.03);
+  border-radius: 12px;
+}
+
+.detail-bar {
+  padding: 10px 14px;
+}

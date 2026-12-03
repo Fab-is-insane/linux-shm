@@ -4,14 +4,15 @@ Guidance for Claude Code working in this repository. **Keep this file up to date
 
 ## What this is
 
-**lshm** (Linux System Health Monitor) is a Python terminal app for Linux: a live TUI dashboard (Textual) plus a small CLI. It started as a basic menu-driven script (`monitor.py`) and was rewritten as the `lshm` package (commit `93d6683`). It exists to do what `top`/`htop`/`btop` don't:
+**lshm** (Linux System Health Monitor) is a Python app for Linux with three front ends on one core: a GTK 4 + libadwaita desktop app called **LSHM** (`lshm-gui`), a live TUI dashboard (Textual, `lshm`) and a small CLI. It started as a basic menu-driven script (`monitor.py`) and was rewritten as the `lshm` package (commit `93d6683`). It exists to do what `top`/`htop`/`btop` don't:
 
 1. **App-level grouping**: processes are grouped into apps/services/snaps/flatpaks/containers using systemd cgroup names, with a memory estimate that doesn't count shared libraries N times.
 2. **History + time travel**: a recorder writes samples to SQLite. The History tab lets you scrub back through hours or days, with the top apps at any moment and a timeline of events.
 3. **Security/reliability signals**: listening ports with exposure (local vs network), detection of new ports against a baseline, failed SSH logins by IP, successful logins, failed systemd units, and OOM kills.
 4. **PSI** (`/proc/pressure/*`) as the "is the machine actually struggling?" signal.
+5. **Targeted fixes** (`lshm/actions/`): when a real problem is detected, the desktop app's Fix button offers a fix the user reviews and opts into, with undo where the kernel allows. Nothing runs as root.
 
-Version 0.2.0 needs Python ≥ 3.10 and runs on Linux only (the code imports and runs on Windows for development, but the cgroup, journal, systemd and PSI features need Linux). The repo is `github.com/Fab-is-insane/linux-shm` on branch `main`. The owner develops on Windows and clones onto a Linux machine to run it for real.
+Version 0.2.0 needs Python ≥ 3.10 and runs on Linux only (the desktop app: Debian 13 / Ubuntu 24.04+, libadwaita ≥ 1.5; only Debian and Ubuntu are supported) (the code imports and runs on Windows for development, but the cgroup, journal, systemd and PSI features need Linux). The repo is `github.com/Fab-is-insane/linux-shm` on branch `main`. The owner develops on Windows and clones onto a Linux machine to run it for real.
 
 This is also a university course project (Bennett University, CSET213). See "Project report" below.
 
@@ -31,6 +32,12 @@ lshm install-service [--no-enable]     # writes ~/.config/systemd/user/lshm-reco
 lshm perms <path>
 lshm --db /tmp/h.db ...         # global: alternative DB; --config <file> for config
 python3 monitor.py              # backwards-compatible launcher (no install needed)
+
+# Desktop app (Linux): needs apt's PyGObject, so the venv must see system packages
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-venv
+python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/lshm-gui                      # or: python3 -m lshm.gui  [--db PATH] [--no-record]
+.venv/bin/lshm-gui --install-desktop    # .desktop file + icon in ~/.local/share (app id io.github.fab_is_insane.LSHM)
 ```
 
 The default paths follow XDG: the DB is `~/.local/share/lshm/history.db` (plus `-wal`, `-shm` and `.lock` files next to it) and the config is `~/.config/lshm/config.toml` (see `config.example.toml`: `[thresholds]`, `[ui] refresh`, `[history] interval/retention_days`, `[security] interval`).
@@ -50,11 +57,23 @@ lshm/
   store.py                Store: SQLite schema + reads/writes (samples, app_samples, mount_samples, events, known_ports, meta)
   recorder.py             Recorder (snapshots -> rows + events), RecorderLock, run_headless (the `lshm record` loop)
   insights.py             resource_insights/security_insights -> Insight list; overall() -> GOOD/FAIR/POOR
+  views.py                UI-independent view-models shared by TUI and GUI: apps_view/procs_view (filter+sort),
+                          group/proc_sort_value, port_summary, moment_lines, SPANS, rate/ago
+  actions/__init__.py     Fix framework: Proposal, Outcome, FixEngine (update/apply/undo, logs "action" events),
+                          protected apps, user_unit(); manual close_app/can_close
+  actions/fixes.py        The catalogue: CpuPriority, MemoryCap, IoPriority, PowerProfile, DiskCleanup, RestartFailedUnit
+  gui/app.py              LshmApplication (Adw.Application: timers, worker threads, recorder, notifications,
+                          background mode) and MainWindow (sidebar + header "LSHM - Linux System Health Monitor")
+  gui/pages.py            OverviewPage, AppsPage (Table = persistent ListBox rows), SecurityPage, HistoryPage
+  gui/charts.py           Cairo drawing: LineGraph, UsageBar, CoreBars, HistoryChart (drag/scroll/keys)
+  gui/fixes.py            FixDialog (opt-in fixes, root-only advice with copy button, undo list)
+  gui/desktop.py          APP_ID, .desktop/icon install; gui/settings.py (~/.config/lshm/gui.json); style.css; data/*.svg
   tui/app.py              LshmApp (Textual) with tabs Overview/Apps/Security/History; panels, AppsView, SecurityView, HistoryChart
   tui/render.py           Rich Text helpers: bar, sparkline, heat_row, block_chart, time_axis, level_text
   tui/app.tcss            Textual CSS (shipped as package data)
 monitor.py                legacy launcher; adds repo to sys.path and calls lshm.cli.main
-tests/                    test_apps, test_security, test_store_recorder (pure/unit), test_tui (headless pilot), test_linux_live (Linux only)
+tests/                    test_apps, test_security, test_store_recorder, test_views (pure/unit), test_tui (headless pilot),
+                          test_actions + test_linux_live (Linux only)
 .github/workflows/ci.yml  Ubuntu, Python 3.10 + 3.12, fail-fast off; pytest + smoke tests of `report` and `record`
 ```
 
@@ -71,6 +90,8 @@ tests/                    test_apps, test_security, test_store_recorder (pure/un
   - Prunes data older than `retention_days` hourly.
   - Threshold events use **hysteresis** (`_edge`): they fire once on entering crit (or warn/crit for disk) and re-arm only after the value returns to ok.
   - Security events are deduplicated with a `dedupe` key. SSH failures become one event per IP per hour, with the count updated in place via `value`.
+- **The desktop app** mirrors the TUI's data flow: `LshmApplication` owns the collectors, recorder/lock and `FixEngine` (so recording continues with the window hidden). `GLib.timeout_add` ticks start `threading.Thread` workers with the same busy flags; results come back via `GLib.idle_add` and go to `MainWindow.on_data()/on_security()`. New events (`store.events_after(id)`) of kind port/oom/disk/service/resource at warn/crit become `Gio.Notification`s. With "Keep Recording When Closed", closing hides the window and `hold()`s the app.
+- **Fixes**: `FixEngine.update(snap, apps, sec)` runs every detector each tick; conditions must hold for a while (`held(key, cond)`, e.g. CPU ≥ 50% of the machine for 120 s). Proposals are skipped once applied, and for 10 min after an undo. Apply/undo run in a worker thread (`app.apply_fixes/undo_fix`), and each is logged as an `action` event. Whole-app throttling uses the app's systemd *user* scope (`systemctl --user set-property --runtime <scope> CPUWeight=…/MemoryHigh=…`); cpu and memory controllers are delegated to `user@.service` on Debian/Ubuntu. Problems that need root come back as advice (`Proposal.root_command`) and are never executed.
 - **Store**: SQLite in WAL mode (the recorder and TUI share the DB), `check_same_thread=False` with an `RLock` around every access. `series(start, end, buckets)` averages samples into time buckets and returns `None` for empty buckets, so gaps stay visible. The first `update_ports` call stores a `ports_baseline` in `meta`, so nothing is "new" on the first run. Ephemeral UDP ports (`transient`, from `ip_local_port_range`) are never flagged as new.
 - **App grouping** (`classify_cgroup`):
   - Containers are checked first (`docker-<id>.scope`, libpod/podman, cri-containerd/crio = k8s, lxc, `machine-*.scope` = vm).
@@ -88,18 +109,25 @@ tests/                    test_apps, test_security, test_store_recorder (pure/un
 - Parsers (cgroup paths, sshd lines in syslog and ISO formats, `systemctl --failed`, OOM lines) are **pure functions with tests built from real-world samples**. When you fix a parser, add the input that broke it as a test case.
 - The supported minimum is Python 3.10 (`pyproject.toml`, README, CI matrix). Python 3.9 was dropped after its CI job failed to install. Keep those three places in sync if this changes.
 
+- **Undoing `CPUWeight` must write the weight before clearing it.** `set-property CPUWeight=` alone only clears systemd's setting and leaves the kernel's `cpu.weight` at 20 (found on systemd 257). `CpuPriority.undo` writes the old value (or 100), then clears; `test_cpu_weight_apply_undo_on_throwaway_scope` checks the real cgroup file.
+- `renice` can't be undone without root (an unprivileged user can't lower niceness), so the no-scope CPU fix is marked not undoable. `ionice` back to the old class works unprivileged.
+- **Fixes never touch** kernel/system groups, `PROTECTED_NAMES` (gnome-shell, Xwayland, systemd, dbus, pipewire…), other users' processes, or LSHM's own process and its ancestors (the terminal it runs in). Closing an app is a manual action only (SIGTERM, then Force Quit after a second confirmation), never a one-click fix.
+- **Keep `gi` out of tests and out of modules the TUI/CLI import.** Only `lshm/gui/` imports GTK; CI and the Windows dev setup have no PyGObject. `lshm/actions` must stay importable on Windows (`pwd` is imported lazily).
+- GUI layout: every label that can grow must ellipsize or wrap, or the window's minimum width explodes (the sidebar collapses below 900sp; the app must fit 1024 px wide with the sidebar). The Apps tables use fixed-width columns (`APP_COLS`/`PROC_COLS`).
+
 ## Testing
 
 - `test_tui.py` uses Textual's `app.run_test(size=(140, 45))` pilot with a seeded temp DB (2 h of synthetic samples and events). `asyncio_mode = "auto"` is set in `pyproject.toml`, so async tests need no decorator.
 - `test_linux_live.py` runs the real collectors against the live kernel. It's skipped off Linux, so **run the full suite on Linux** before claiming something works there.
-- On Windows the expected result is 51 passed, 3 skipped. On Linux all of them should pass.
+- On Linux all 81 tests should pass (`test_actions` also applies and undoes a fix on a throwaway `systemd-run --user --scope`, skipped without a user session). On Windows the Linux-only tests (`test_linux_live`, `test_actions`) are skipped.
+- The desktop app has no automated tests (by decision: it's checked by hand on Debian 13 / Ubuntu 24.04). It can be driven headlessly with `gtk4-broadwayd :7` and `GDK_BACKEND=broadway BROADWAY_DISPLAY=:7`, rendering `Gtk.WidgetPaintable` snapshots to PNG; pass `unique=False` and a different `app_id` to `LshmApplication`, and stub `send_notification` so nothing reaches the real desktop.
 - CI also smoke-tests `lshm report` (exit code ≤ 2, valid JSON) and checks that `lshm record` writes at least 3 samples in 25 s.
 
 ## Conventions
 
 - **Commits and PRs: do NOT add `Co-Authored-By: Claude…` or "Generated with Claude Code" lines.** The owner explicitly does not want Claude attribution.
 - Only commit or push when the owner asks. Commit messages should be a short imperative subject plus an optional body.
-- The style is `from __future__ import annotations`, dataclasses for snapshots, type hints, and lines up to about 110 characters. Keep modules dependency-light (only `textual` and `psutil` at runtime).
+- The style is `from __future__ import annotations`, dataclasses for snapshots, type hints, and lines up to about 110 characters. Keep modules dependency-light: only `textual` and `psutil` are pip dependencies. The desktop app uses PyGObject, GTK 4 and libadwaita from apt (never a pip dependency).
 - Update `README.md` when user-visible behaviour, commands or keys change. The README's keys table and "How it works" table are its main reference.
 
 ## Project report (course deliverable)
@@ -114,7 +142,8 @@ Both report `.docx` files are **gitignored on purpose**. They exist only on the 
 
 ## Pending work / status (update as things change)
 
-- [ ] **CI has never passed yet.** The first run failed while setting up Python 3.9. The fix is in the working tree but not yet committed or pushed: CI matrix 3.10/3.12 with `fail-fast: false`, `requires-python >=3.10`, and the README updated. Once CI is green on Ubuntu, update report Section 5.2 ("Compatibility Checks") and the objectives table in Section 7.3 (they currently say "run pending").
-- [ ] Two uncommitted TUI fixes in `lshm/tui/app.py`: the top-apps panel adapts to width, and the AppsView history sparkline width is derived from the panel. Commit them together with the CI fix.
-- [ ] Verify on a real Linux desktop: app grouping of browsers, snaps, flatpaks and containers; PSI; SSH/OOM parsing with and without `adm`; `install-service`.
-- Roadmap ideas from the README: per-app network usage (eBPF/nethogs-style), disk-full ETA and memory-leak detection from history, desktop/webhook notifications, and confirmed actions (restart a service, kill an app).
+- [ ] **CI: check the first run of the 3.10/3.12 matrix** (pushed in `4da6d42`). Once it is green on Ubuntu, update report Section 5.2 ("Compatibility Checks") and the objectives table in Section 7.3 (they currently say "run pending").
+- [x] Verified on Debian 13 (GNOME, systemd 257, kernel 6.12): full test suite, `report`, `record`, lock, `events`, `perms`, `install-service` unit (`systemd-analyze verify`), app grouping, PSI, SSH/OOM without `adm` (now reported as "not available" instead of 0).
+- [ ] Not yet verified: SSH/OOM parsing *with* `adm` or sudo; snaps, flatpaks and containers; the desktop app on Ubuntu 24.04, and on a real GNOME session (launcher entry, notifications, background mode). It was tested headlessly via Broadway only.
+- [ ] The project report still describes the terminal app only and has Windows screenshots; it needs a section and screenshots for the LSHM desktop app and fixes.
+- Roadmap ideas from the README: per-app network usage (eBPF/nethogs-style), disk-full ETA and memory-leak detection from history, webhook notifications.

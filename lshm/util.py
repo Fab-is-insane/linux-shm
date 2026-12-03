@@ -81,3 +81,13 @@ def config_dir() -> Path:
 
 def default_db_path() -> Path:
     return data_dir() / "history.db"
+
+
+def uninstalled_package_root() -> Path | None:
+    """The folder holding the lshm package when it runs from a clone instead of an install.
+
+    Launchers (systemd units, .desktop files) start `python -m lshm...` from another directory,
+    so they need it on PYTHONPATH in that case.
+    """
+    root = Path(__file__).resolve().parent.parent
+    return None if root.name in ("site-packages", "dist-packages") else root

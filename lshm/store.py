@@ -263,6 +263,20 @@ class Store:
             ).fetchall()
         return [Event(**dict(r)) for r in rows]
 
+    def events_after(self, last_id: int, limit: int = 50) -> list[Event]:
+        """Events added after the one with id `last_id`, oldest first (for notifications)."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id, ts, kind, severity, title, detail FROM events WHERE id > ? ORDER BY id LIMIT ?",
+                (last_id, limit),
+            ).fetchall()
+        return [Event(**dict(r)) for r in rows]
+
+    def last_event_id(self) -> int:
+        with self._lock:
+            row = self.conn.execute("SELECT MAX(id) AS m FROM events").fetchone()
+        return row["m"] or 0
+
     def app_history(self, app_key: str, start: float, end: float) -> list[tuple[float, float, int]]:
         with self._lock:
             rows = self.conn.execute(

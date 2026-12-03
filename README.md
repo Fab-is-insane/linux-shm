@@ -1,10 +1,13 @@
-# lshm — Linux System Health Monitor
+# LSHM — Linux System Health Monitor
 
-A live terminal dashboard for Linux that answers the questions `top`/`htop`/`btop` leave to you:
+A desktop app (GTK 4) and a terminal dashboard for Debian and Ubuntu that answer the questions `top`/`htop`/`btop` leave to you:
 
 - **"Which *app* is eating my machine?"** Usage is grouped by app, service, snap, flatpak and container, not 400 raw PIDs.
 - **"What happened at 3am?"** A lightweight recorder keeps history you can scrub back through, with the top apps at every moment and a timeline of events.
 - **"Is anything off security-wise?"** It shows new listening ports, ports exposed to the network, failed SSH logins, failed services and OOM kills.
+- **"Can you fix it?"** When it sees a real problem (an app hogging the CPU for minutes, memory or disk pressure, a disk filling up, a failed service) it offers a targeted fix that you review before it runs, and can undo.
+
+The terminal version, `lshm`:
 
 ```
  lshm 0.2.0  web01 Ubuntu 24.04.1 LTS · 6.8.0-49-generic · up 3d 4h  health FAIR  ● recording history
@@ -32,24 +35,51 @@ A live terminal dashboard for Linux that answers the questions `top`/`htop`/`bto
 | Events | none | timeline of CPU/memory/disk-full spikes, OOM kills, failed services, new ports and SSH brute-force bursts |
 | Security | none | listening ports with exposure (local vs network), **new-port detection** against a baseline, failed SSH logins by IP, successful logins |
 | "Is it struggling?" | CPU % | also **pressure stall info (PSI)**: the kernel's measure of how long tasks actually waited on CPU, memory or I/O |
+| Fixes | kill / renice by hand | **targeted fixes** for detected problems, applied to the whole app through its systemd scope, with undo (see below) |
 | Scripting | – | `lshm report --json`, with exit codes for cron/monitoring |
 
-## Install
+## Install and run
 
-Requires Linux and Python 3.10+.
+Requires Linux and Python 3.10+. The desktop app also needs **Debian 13 or Ubuntu 24.04 or newer** (GTK 4 with libadwaita 1.5+). On older releases (Debian 12, Ubuntu 22.04) use the terminal version, `lshm`.
 
 ```bash
-# recommended: isolated install that puts `lshm` on your PATH
-pipx install git+https://github.com/Fab-is-insane/linux-shm.git
-
-# or from a clone
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-venv
 git clone https://github.com/Fab-is-insane/linux-shm.git && cd linux-shm
-pip install .            # or: pipx install .
+python3 -m venv --system-site-packages .venv   # so the venv sees apt's PyGObject (hard to build with pip)
+.venv/bin/pip install -e .
+.venv/bin/lshm-gui --install-desktop           # adds LSHM to the app launcher
 ```
 
-Without installing, `pip install textual psutil && python3 monitor.py` also works.
+Then open **LSHM** from the app launcher, or run `.venv/bin/lshm-gui`. The terminal version is `.venv/bin/lshm`.
 
-## Usage
+Debian and Ubuntu refuse `pip install` into the system Python ("externally-managed-environment"), which is why everything goes into a venv.
+
+## The desktop app
+
+- **Overview**: CPU, memory, disks and network with live graphs, insights, and the top apps.
+- **Apps**: every app, service and container with its CPU, memory and disk I/O; double-click one to see its processes, and its last hour of history below. **Close App…** asks the app to quit (SIGTERM) after a confirmation, and offers Force Quit only if it is still running 5 seconds later.
+- **Security**: listening ports and their exposure, failed SSH logins, failed services, OOM kills.
+- **History**: click or drag on the chart to travel in time, scroll to zoom (15 minutes to 7 days), `[` `]` to jump between events.
+- The app records history while it is open. Turn on **Keep Recording When Closed** in the menu to keep it running in the background (quit it from the menu or the notification).
+- Important events (a new port exposed to the network, an OOM kill, a disk 95% full, a failed service) show up as desktop notifications.
+
+### Fixes
+
+The **Fix** button in the header lights up when LSHM has found something it can fix. Nothing runs until you tick a fix and press Apply, and nothing runs as root.
+
+| Problem LSHM detects | Fix | Undo |
+|---|---|---|
+| An app above 50% of the CPU for 2+ minutes | Lower its CPU weight for the whole app (`systemctl --user set-property --runtime <scope> CPUWeight=20`), or renice it when it has no scope | Yes (renice: no, needs root) |
+| Memory pressure (tasks stalled ≥ 10% for 30 s) | Cap the biggest app's memory (`MemoryHigh`), so the kernel reclaims from it first | Yes |
+| Disk pressure caused by a background app | Give it idle disk priority (`ionice -c3`) | Yes |
+| CPU busy on the power-saver profile while on AC | `powerprofilesctl set balanced` | Yes |
+| The disk with your home folder ≥ 85% full | Empty the trash and the thumbnail cache (sizes shown first) | No |
+| A failed user service | Restart it; its recent log is shown first | – |
+| Needs root (a failed system service, a full system disk) | Shows the `sudo` command to run yourself | – |
+
+Every applied fix and every undo is logged on the History timeline. The desktop session itself (gnome-shell, Xwayland, systemd, the session bus, PipeWire) and LSHM's own terminal are never throttled or closed.
+
+## Terminal usage
 
 ```bash
 lshm                    # the dashboard (records history while open)
@@ -110,6 +140,9 @@ lshm/
   store.py                SQLite history (samples, per-app samples, events, port baseline)
   recorder.py             turns snapshots into history rows + timeline events
   insights.py             plain-English findings + overall GOOD/FAIR/POOR
+  views.py                what each screen shows (sorting, filtering, summaries), shared by both UIs
+  actions/                targeted fixes: detection, apply, undo; manual Close
+  gui/                    GTK 4 + libadwaita desktop app (app.py, pages.py, charts.py, fixes.py)
   tui/                    Textual app (app.py, render.py, app.tcss)
   cli.py                  `lshm` command
 tests/                    unit tests with real-world log/cgroup samples + headless UI tests
@@ -118,11 +151,11 @@ tests/                    unit tests with real-world log/cgroup samples + headle
 ## Development
 
 ```bash
-pip install -e ".[dev]"
-pytest
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest
 ```
 
-The parsers (cgroup names, sshd/journal/syslog lines, OOM messages, `systemctl` output) are pure functions with tests built from real-world samples. The UI is exercised headlessly with Textual's test pilot. CI runs everything on Ubuntu, including live smoke tests of the recorder and collectors.
+The parsers (cgroup names, sshd/journal/syslog lines, OOM messages, `systemctl` output) and fix detection are pure functions with tests built from real-world samples. Fixes are also applied and undone on a throwaway systemd scope the test starts itself (skipped without a user session). The terminal UI is exercised headlessly with Textual's test pilot; the desktop app is checked by hand on Debian 13 and Ubuntu 24.04.
 
 ## Roadmap ideas
 

@@ -146,6 +146,7 @@ class ProcInfo:
     write_bps: float
     status: str
     app_key: str
+    cgroup: str | None = None  # e.g. /user.slice/.../app.slice/app-gnome-firefox-4211.scope
 
 
 @dataclass
@@ -188,6 +189,7 @@ class _Static:
     ppid: int
     kind: str
     group: str
+    cgroup: str | None = None
 
 
 def _read_cgroup(pid: int) -> str | None:
@@ -239,13 +241,14 @@ class AppsCollector:
         user = _try(p.username, "?") or "?"
         ppid = _try(p.ppid, 0) or 0
 
-        cls = classify_cgroup(_read_cgroup(p.pid)) if IS_LINUX else None
+        cgroup = _read_cgroup(p.pid) if IS_LINUX else None
+        cls = classify_cgroup(cgroup)
         if cls is None:
             if IS_LINUX and (p.pid == 2 or ppid == 2) and not cmd:
                 cls = ("kernel", "kernel threads")
             else:
                 cls = ("process", process_label(name, exe) or f"pid {p.pid}")
-        return _Static(name, user, " ".join(cmd) or f"[{name}]", ppid, cls[0], cls[1])
+        return _Static(name, user, " ".join(cmd) or f"[{name}]", ppid, cls[0], cls[1], cgroup)
 
     def collect(self) -> AppsSnapshot:
         now = time.time()
@@ -294,7 +297,7 @@ class AppsCollector:
             info = ProcInfo(
                 pid=p.pid, ppid=st.ppid, name=st.name, user=st.user, cmdline=st.cmdline,
                 cpu=cpu, rss=mi.rss, shared=getattr(mi, "shared", 0),
-                read_bps=read_bps, write_bps=write_bps, status=status, app_key=app_key,
+                read_bps=read_bps, write_bps=write_bps, status=status, app_key=app_key, cgroup=st.cgroup,
             )
             procs.append(info)
             g = groups.get(app_key)

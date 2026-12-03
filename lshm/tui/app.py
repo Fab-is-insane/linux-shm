@@ -28,19 +28,10 @@ from lshm.tui.render import (
     LEVEL_ICON, LEVEL_STYLE, bar, block_chart, heat_row, level_text, sparkline, time_axis,
 )
 from lshm.util import classify, human_bytes, human_duration
+from lshm.views import SORT_NAMES, SPANS, ago, apps_view, moment_lines, port_summary, procs_view, rate
 
 HISTORY_LEN = 240  # in-memory points for live sparklines
 HEALTH_STYLE = {"GOOD": "bold green", "FAIR": "bold yellow", "POOR": "bold red"}
-
-
-def _rate(n: float) -> str:
-    return human_bytes(n, "/s")
-
-
-def _ago(ts: float | None) -> str:
-    if not ts:
-        return "-"
-    return human_duration(time.time() - ts) + " ago"
 
 
 def _num(text: str, style: str = "") -> Text:
@@ -136,7 +127,7 @@ class DiskPanel(Panel):
             t.append(tail + "\n", style=style if style != "green" else "")
         if not mounts:
             t.append("no mounted filesystems found\n", style="dim")
-        t.append(f"I/O  read {_rate(snap.disk_read_bps):>9}  write {_rate(snap.disk_write_bps):>9}\n")
+        t.append(f"I/O  read {rate(snap.disk_read_bps):>9}  write {rate(snap.disk_write_bps):>9}\n")
         t.append_text(sparkline(d["hist"], width, style="yellow"))
         if snap.psi_io is not None:
             t.append(f"\nio stall {snap.psi_io:.1f}%", style="dim")
@@ -147,7 +138,7 @@ class NetPanel(Panel):
     def build(self, d, width):
         snap: SystemSnapshot = d["snap"]
         t = Text()
-        t.append(f"↓ {_rate(snap.net_rx_bps):>9}   ↑ {_rate(snap.net_tx_bps):>9}\n", style="bold")
+        t.append(f"↓ {rate(snap.net_rx_bps):>9}   ↑ {rate(snap.net_tx_bps):>9}\n", style="bold")
         t.append_text(sparkline(d["hist"], width, style="blue"))
         t.append("\n")
         for nic in snap.interfaces[:4]:
@@ -156,7 +147,7 @@ class NetPanel(Panel):
             t.append(f"{nic.name[:12]:<12} ")
             t.append(f"{state[0]:<4} ", style=state[1])
             t.append(f"{ip:<15} ", style="" if nic.ipv4 else "dim")
-            t.append(f"↓{_rate(nic.rx_bps)} ↑{_rate(nic.tx_bps)}\n", style="dim")
+            t.append(f"↓{rate(nic.rx_bps)} ↑{rate(nic.tx_bps)}\n", style="dim")
         return t
 
 
@@ -343,28 +334,21 @@ class AppsView(Vertical):
         f = self.filter_text
         rows: list[tuple[str, list]] = []
         if self.grouped:
-            groups = [g for g in snap.groups if not f or f in g.label.lower() or f in g.kind
-                      or any(f in u.lower() for u in g.users)]
-            groups.sort(key=self._group_sort, reverse=self.sort_key != "name")
-            for g in groups:
+            for g in apps_view(snap.groups, self.sort_key, f):
                 rows.append((g.key, [
                     Text(g.label[:28], style="bold" if g.cpu > 5 else ""),
                     Text(g.kind, style="dim"),
                     _num(str(g.num_procs)),
                     _num(f"{g.cpu:.1f}%", LEVEL_STYLE["warn"] if g.cpu > 50 else ""),
                     _num(human_bytes(g.mem)),
-                    _num(_rate(g.read_bps) if g.read_bps else "-", "dim" if not g.read_bps else ""),
-                    _num(_rate(g.write_bps) if g.write_bps else "-", "dim" if not g.write_bps else ""),
+                    _num(rate(g.read_bps) if g.read_bps else "-", "dim" if not g.read_bps else ""),
+                    _num(rate(g.write_bps) if g.write_bps else "-", "dim" if not g.write_bps else ""),
                     Text(", ".join(sorted(g.users))[:30], style="dim"),
                 ]))
         else:
             labels = {g.key: g.label for g in snap.groups}
-            procs = [p for p in snap.procs
-                     if (self.only_app is None or p.app_key == self.only_app)
-                     and (not f or f in p.name.lower() or f in p.cmdline.lower() or f in p.user.lower())]
-            procs.sort(key=self._proc_sort, reverse=self.sort_key != "name")
-            for p in procs[:1000]:
-                io = "-" if not (p.read_bps or p.write_bps) else f"{_rate(p.read_bps)}/{_rate(p.write_bps)}"
+            for p in procs_view(snap.procs, self.sort_key, f, self.only_app):
+                io = "-" if not (p.read_bps or p.write_bps) else f"{rate(p.read_bps)}/{rate(p.write_bps)}"
                 rows.append((str(p.pid), [
                     _num(str(p.pid)), Text(p.name[:18]), Text(p.user[:10], style="dim"),
                     _num(f"{p.cpu:.1f}%"), _num(human_bytes(p.rss)), _num(io, "dim" if io == "-" else ""),
@@ -380,30 +364,21 @@ class AppsView(Vertical):
                     table.move_cursor(row=idx, scroll=False)
                     break
 
-        sort_names = {"cpu": "CPU", "mem": "memory", "io": "disk I/O", "name": "name"}
         t = Text()
         if self.grouped:
             t.append(f" {len(rows)} apps ", style="bold reverse")
-            t.append(f"  {len(snap.procs)} processes grouped by app/service/container  ·  sorted by {sort_names[self.sort_key]}")
+            t.append(f"  {len(snap.procs)} processes grouped by app/service/container  ·  sorted by {SORT_NAMES[self.sort_key]}")
             t.append("   Enter: show processes  g: raw process list", style="dim")
         else:
             scope = f"processes of {next((g.label for g in snap.groups if g.key == self.only_app), self.only_app)}" \
                 if self.only_app else "all processes"
             t.append(f" {len(rows)} ", style="bold reverse")
-            t.append(f"  {scope}  ·  sorted by {sort_names[self.sort_key]}")
+            t.append(f"  {scope}  ·  sorted by {SORT_NAMES[self.sort_key]}")
             t.append("   Esc: back  g: group by app", style="dim")
         if f:
             t.append(f"   filter: '{f}'", style="yellow")
         info.update(t)
         self.update_detail()
-
-    def _group_sort(self, g):
-        return {"cpu": (g.cpu, g.mem), "mem": (g.mem, g.cpu), "io": (g.read_bps + g.write_bps, g.cpu),
-                "name": (g.label.lower(),)}[self.sort_key]
-
-    def _proc_sort(self, p):
-        return {"cpu": (p.cpu, p.rss), "mem": (p.rss, p.cpu), "io": (p.read_bps + p.write_bps, p.cpu),
-                "name": (p.name.lower(),)}[self.sort_key]
 
     def update_detail(self) -> None:
         detail = self.query_one("#apps-detail", Static)
@@ -463,22 +438,20 @@ class SecurityView(VerticalScroll):
             table.add_row(
                 _num(str(p.port), "bold"), Text(p.proto), Text(p.addr),
                 Text(p.exposure, style=exp_style), Text(p.process),
-                Text(_ago(p.first_seen), style="dim"),
+                Text(ago(p.first_seen), style="dim"),
                 Text("NEW", style="bold reverse yellow") if p.is_new else Text(""),
                 key=p.key,
             )
 
-        exposed = len(sec.exposed_ports)
+        ps = port_summary(sec)
         s = Text()
-        s.append(f" {len(sec.service_ports)} listening sockets", style="bold")
-        s.append(f" · {exposed} reachable from the network" if exposed else " · all local-only",
-                 style="yellow" if exposed else "green")
-        new = sum(p.is_new for p in sec.ports)
-        if new:
-            s.append(f" · {new} new in the last 24h", style="bold yellow")
-        hidden = len(sec.ports) - len(sec.service_ports)
-        if hidden:
-            s.append(f" · {hidden} client UDP sockets on ephemeral ports hidden", style="dim")
+        s.append(f" {ps.listening} listening sockets", style="bold")
+        s.append(f" · {ps.exposed} reachable from the network" if ps.exposed else " · all local-only",
+                 style="yellow" if ps.exposed else "green")
+        if ps.new:
+            s.append(f" · {ps.new} new in the last 24h", style="bold yellow")
+        if ps.hidden:
+            s.append(f" · {ps.hidden} client UDP sockets on ephemeral ports hidden", style="dim")
         s.append(f"   (scanned {datetime.fromtimestamp(sec.ts):%H:%M:%S}, r to re-scan)", style="dim")
         self.query_one("#sec-summary", Static).update(s)
 
@@ -494,11 +467,11 @@ class SecurityView(VerticalScroll):
             t.append(f"  {ssh.failures} failed login attempts from {len(ssh.attackers)} address(es)\n", style=style)
             for a in ssh.attackers[:10]:
                 users = ", ".join(sorted(a.users)[:5]) + ("…" if len(a.users) > 5 else "")
-                t.append(f"  {a.ip:<40} {a.count:>5}x  last {_ago(a.last):<12} users: {users}\n")
+                t.append(f"  {a.ip:<40} {a.count:>5}x  last {ago(a.last):<12} users: {users}\n")
             if ssh.accepted:
                 t.append("  Successful logins:\n", style="bold")
                 for login in ssh.accepted[:5]:
-                    t.append(f"  ✓ {login.user} from {login.ip} via {login.method}, {_ago(login.ts)}\n", style="green")
+                    t.append(f"  ✓ {login.user} from {login.ip} via {login.method}, {ago(login.ts)}\n", style="green")
         self.query_one("#sec-ssh", Static).update(t)
 
         r = Text("\n Reliability - last 24h\n", style="bold")
@@ -511,7 +484,7 @@ class SecurityView(VerticalScroll):
         for u in sec.failed:
             r.append(f"  ✗ failed {u.scope} unit ", style="red")
             r.append(u.name, style="bold red")
-            r.append(f"  {u.description}  {('since ' + _ago(u.since)) if u.since else ''}\n", style="dim")
+            r.append(f"  {u.description}  {('since ' + ago(u.since)) if u.since else ''}\n", style="dim")
             r.append(f"      inspect: {'systemctl --user' if u.scope == 'user' else 'systemctl'} status {u.name}\n",
                      style="dim")
         for k in sec.ooms[:10]:
@@ -528,7 +501,6 @@ class SecurityView(VerticalScroll):
 
 # =============================================================================== history tab
 
-SPANS = [(900, "15m"), (3600, "1h"), (6 * 3600, "6h"), (86400, "24h"), (7 * 86400, "7d")]
 GUTTER = 7
 
 
@@ -744,21 +716,18 @@ class HistoryView(Vertical):
         if b is None:
             m.append("No samples at this moment (recorder wasn't running).\n", style="dim")
         else:
+            usage, io, stalls = moment_lines(b)
             m.append("At this moment\n", style="bold")
-            m.append(f"  CPU {b['cpu']:.0f}% (peak {b['cpu_max']:.0f}%)   MEM {b['mem']:.0f}%   "
-                     f"swap {b['swap'] or 0:.0f}%   load {b['load1'] or 0:.2f}\n")
-            m.append(f"  disk ↓{_rate(b['disk_r'] or 0)} ↑{_rate(b['disk_w'] or 0)}   "
-                     f"net ↓{_rate(b['net_rx'] or 0)} ↑{_rate(b['net_tx'] or 0)}\n")
-            if b.get("psi_mem") is not None:
-                m.append(f"  stalls: cpu {b['psi_cpu'] or 0:.1f}%  mem {b['psi_mem'] or 0:.1f}%  "
-                         f"io {b['psi_io'] or 0:.1f}%\n", style="dim")
+            m.append(f"  {usage}\n  {io}\n")
+            if stalls:
+                m.append(f"  {stalls}\n", style="dim")
         sts, apps = store.apps_near(msg.ts, window=max(msg.width, 60))
         if apps:
             m.append(f"\nTop apps at {datetime.fromtimestamp(sts):%H:%M:%S}\n", style="bold")
             for a in apps[:7]:
                 m.append(f"  {a.label[:24]:<24} {a.cpu:5.1f}%  {human_bytes(a.mem):>7}")
                 if a.read_bps + a.write_bps > 1024:
-                    m.append(f"  io {_rate(a.read_bps + a.write_bps)}", style="dim")
+                    m.append(f"  io {rate(a.read_bps + a.write_bps)}", style="dim")
                 m.append("\n")
         near = [e for e in chart.events if abs(e.ts - msg.ts) <= max(msg.width, 60)]
         if near:

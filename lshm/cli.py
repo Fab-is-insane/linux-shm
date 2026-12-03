@@ -17,7 +17,7 @@ from pathlib import Path
 
 from lshm import __version__
 from lshm.config import load_config
-from lshm.util import IS_LINUX, default_db_path, human_bytes, run_cmd
+from lshm.util import IS_LINUX, default_db_path, human_bytes, run_cmd, uninstalled_package_root
 
 
 def _parse_since(text: str) -> float:
@@ -170,8 +170,8 @@ def cmd_install_service(args, cfg) -> int:
     unit = unit_dir / "lshm-record.service"
     # Running from a clone (`python3 monitor.py`) rather than an install: `-m lshm` only
     # resolves if systemd is told where the package lives.
-    pkg_root = Path(__file__).resolve().parent.parent
-    env = "" if pkg_root.name in ("site-packages", "dist-packages") else f'Environment="PYTHONPATH={pkg_root}"\n'
+    pkg_root = uninstalled_package_root()
+    env = f'Environment="PYTHONPATH={pkg_root}"\n' if pkg_root else ""
     unit.write_text(SERVICE_TEMPLATE.format(exe=sys.executable, env=env), encoding="utf-8")
     print(f"Wrote {unit}")
     if args.no_enable:

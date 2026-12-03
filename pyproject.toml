@@ -25,12 +25,14 @@ dev = ["pytest>=7", "pytest-asyncio>=0.21"]
 
 [project.scripts]
 lshm = "lshm.cli:main"
+lshm-gui = "lshm.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["lshm*"]
 
 [tool.setuptools.package-data]
 "lshm.tui" = ["*.tcss"]
+"lshm.gui" = ["*.css", "data/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

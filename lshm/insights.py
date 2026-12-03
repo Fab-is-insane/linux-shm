@@ -88,9 +88,9 @@ def security_insights(sec: SecuritySnapshot | None) -> list[Insight]:
     for p in new[:3]:
         sev = "info" if p.exposure == "local" else "warn"
         out.append(Insight(sev, "security", f"New listening port {p.port}/{p.proto} by {p.process} ({p.exposure})"))
-    exposed = sec.exposed_ports
+    exposed = sorted({p.port for p in sec.exposed_ports})  # tcp/tcp6/udp on one port count once
     if exposed:
-        listed = ", ".join(sorted({f"{p.port}" for p in exposed}, key=int)[:8])
+        listed = ", ".join(str(p) for p in exposed[:8]) + (", …" if len(exposed) > 8 else "")
         out.append(Insight("info", "security", f"{len(exposed)} port(s) reachable from the network: {listed}"))
 
     ssh = sec.ssh

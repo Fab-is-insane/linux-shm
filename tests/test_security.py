@@ -85,3 +85,31 @@ def test_exposure():
     assert exposure_of("0.0.0.0") == "all interfaces"
     assert exposure_of("::") == "all interfaces"
     assert exposure_of("192.168.1.10") == "interface"
+
+
+JOURNAL_HINT = (
+    "Hint: You are currently not seeing messages from other users and the system.\n"
+    "      Users in groups 'adm', 'systemd-journal' can see all messages.\n"
+    "      Pass -q to turn off this notice.\n"
+    "-- No entries --"
+)
+
+
+def test_ssh_unreadable_journal_is_not_zero_failures(monkeypatch, tmp_path):
+    # Unprivileged users get an empty journal plus a hint; that must not read as "0 failed logins".
+    import builtins
+
+    from lshm.collectors import security
+
+    monkeypatch.setattr(security, "IS_LINUX", True)
+    cmds = []
+    monkeypatch.setattr(security, "run_cmd", lambda cmd, timeout=5: (cmds.append(cmd), (True, JOURNAL_HINT))[1])
+    real_open = builtins.open
+    monkeypatch.setattr(builtins, "open", lambda p, *a, **k: real_open(tmp_path / "missing", *a, **k)
+                        if str(p).startswith("/var/log/") else real_open(p, *a, **k))
+    s = security.ssh_activity()
+    assert not s.available and "sudo" in s.note
+    kills, note = security.oom_kills()
+    assert kills == [] and note and "limited" in note
+    # -q would suppress the hint on a real system, making the journal look readable but empty.
+    assert cmds and not any("-q" in c for c in cmds)

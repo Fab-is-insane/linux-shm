@@ -73,3 +73,20 @@ def test_group_memory_counts_shared_once():
     procs = [_p(150, 100), _p(130, 100), _p(120, 100)]
     assert group_memory(procs) == 50 + 30 + 20 + 100
     assert group_memory([]) == 0
+
+
+@pytest.mark.parametrize(
+    "name,exe,expected",
+    [
+        ("gnome-terminal-", "/usr/libexec/gnome-terminal-server", "gnome-terminal-server"),  # comm truncated
+        ("python3", "/usr/bin/python3.13", "python3.13"),
+        ("claude", "/home/u/.local/share/claude/versions/2.1.285", "claude"),  # versioned binary
+        ("bash", "", "bash"),
+        ("?", "/usr/bin/foo", "foo"),
+        ("chrome.exe", "C:\\chrome.exe", "chrome"),
+    ],
+)
+def test_process_label(name, exe, expected):
+    from lshm.collectors.apps import process_label
+
+    assert process_label(name, exe.replace("\\", "/")) == expected

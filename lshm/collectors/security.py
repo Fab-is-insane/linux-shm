@@ -220,14 +220,17 @@ def parse_ssh_log(lines: list[str], since: float, now: float | None = None) -> S
 
 _PERM_HINTS = ("insufficient permissions", "not seeing messages from other users", "No journal files were")
 
+# No -q: it also hides the "you are not seeing messages from other users" hint, which is how
+# we tell "no SSH failures" apart from "can't read the system journal". Parsers skip hint lines.
+_JOURNALCTL = ["journalctl", "--no-pager", "-o", "short-unix"]
+
 
 def ssh_activity(hours: float = 24.0) -> SshSummary:
     if not IS_LINUX:
         return SshSummary(available=False, note="SSH log analysis is Linux-only.")
     since = time.time() - hours * 3600
     ok, out = run_cmd(
-        ["journalctl", "--no-pager", "-q", "-o", "short-unix", "--since", f"-{int(hours)}h",
-         "-t", "sshd", "-t", "sshd-session"],
+        [*_JOURNALCTL, "--since", f"-{int(hours)}h", "-t", "sshd", "-t", "sshd-session"],
         timeout=15,
     )
     limited = any(h in out for h in _PERM_HINTS)
@@ -364,7 +367,7 @@ def oom_kills(hours: float = 24.0) -> tuple[list[OomKill], str | None]:
         return [], "OOM history is Linux-only."
     lines: list[str] = []
     note = None
-    base = ["journalctl", "--no-pager", "-q", "-o", "short-unix", "--since", f"-{int(hours)}h"]
+    base = [*_JOURNALCTL, "--since", f"-{int(hours)}h"]
     ok, out = run_cmd([*base, "-k"], timeout=15)
     if ok:
         if any(h in out for h in _PERM_HINTS):
@@ -389,6 +392,7 @@ class SecuritySnapshot:
     failed: list[FailedUnit]
     ooms: list[OomKill]
     notes: list[str] = field(default_factory=list)
+    oom_complete: bool = True  # False when the kernel log couldn't be (fully) read
 
     @property
     def exposed_ports(self) -> list[ListeningPort]:
@@ -405,5 +409,5 @@ def collect_security(hours: float = 24.0) -> SecuritySnapshot:
     failed, n2 = failed_units()
     ooms, n3 = oom_kills(hours)
     notes = [n for n in (n1, n2, n3) if n]  # the SSH section shows its own note
-    return SecuritySnapshot(time.time(), ports, ssh, failed, ooms, notes)
+    return SecuritySnapshot(time.time(), ports, ssh, failed, ooms, notes, oom_complete=n3 is None)
 

@@ -198,6 +198,20 @@ def _read_cgroup(pid: int) -> str | None:
         return None
 
 
+def process_label(name: str, exe: str) -> str:
+    """Name to group a non-app process under.
+
+    The executable's basename beats `name` (Linux truncates comm to 15 chars), but only
+    when it agrees with it: versioned installs like ~/.local/share/claude/versions/2.1.285
+    run as "claude", and a basename of "2.1.285" means nothing to a human.
+    """
+    base = os.path.basename(exe).removesuffix(".exe") if exe else ""
+    name = "" if name == "?" else name.removesuffix(".exe")
+    if base and base.startswith(name[:15]):
+        return base
+    return name or base
+
+
 def group_memory(procs: list[ProcInfo]) -> int:
     """Approximate memory of a group without counting shared libraries N times.
 
@@ -230,9 +244,7 @@ class AppsCollector:
             if IS_LINUX and (p.pid == 2 or ppid == 2) and not cmd:
                 cls = ("kernel", "kernel threads")
             else:
-                base = os.path.basename(exe) if exe else name
-                base = base.removesuffix(".exe")
-                cls = ("process", base or name or f"pid {p.pid}")
+                cls = ("process", process_label(name, exe) or f"pid {p.pid}")
         return _Static(name, user, " ".join(cmd) or f"[{name}]", ppid, cls[0], cls[1])
 
     def collect(self) -> AppsSnapshot:

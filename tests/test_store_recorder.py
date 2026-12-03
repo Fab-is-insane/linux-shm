@@ -164,3 +164,14 @@ def test_cpu_percents_from_times():
     prev = [T(100, 0, 50, 850, 0, 0, 0), T(0, 0, 0, 100, 0, 0, 0)]
     cur = [T(150, 0, 75, 875, 0, 0, 0), T(0, 0, 0, 100, 0, 0, 0)]  # core0 75% busy, core1 no change
     assert cpu_percents(prev, cur) == [75.0, 0.0]
+
+
+def test_exposed_ports_counted_once_per_port():
+    from lshm.insights import security_insights
+
+    ports = [ListeningPort(proto, addr, port, None, "?", "all interfaces")
+             for proto, addr, port in [("tcp", "0.0.0.0", 22), ("tcp6", "::", 22),
+                                       ("udp", "0.0.0.0", 5353), ("udp6", "::", 5353)]]
+    sec = SecuritySnapshot(time.time(), ports, SshSummary(), [], [])
+    texts = [i.text for i in security_insights(sec)]
+    assert "2 port(s) reachable from the network: 22, 5353" in texts

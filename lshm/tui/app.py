@@ -503,7 +503,11 @@ class SecurityView(VerticalScroll):
 
         r = Text("\n Reliability - last 24h\n", style="bold")
         if not sec.failed and not sec.ooms:
-            r.append("  ✓ no failed systemd units, no out-of-memory kills\n", style="green")
+            if sec.oom_complete:
+                r.append("  ✓ no failed systemd units, no out-of-memory kills\n", style="green")
+            else:
+                r.append("  ✓ no failed systemd units", style="green")
+                r.append("  · OOM kills unknown (kernel log not readable, see note below)\n", style="dim")
         for u in sec.failed:
             r.append(f"  ✗ failed {u.scope} unit ", style="red")
             r.append(u.name, style="bold red")

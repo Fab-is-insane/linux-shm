@@ -181,8 +181,8 @@ class Recorder:
         return fresh
 
 
-def run_headless(store: Store, cfg: Config, stop=lambda: False, log=print) -> None:
-    """Main loop of `lshm record`."""
+def run_headless(store: Store, cfg: Config, stop=lambda: False, log=print, sleep=time.sleep) -> None:
+    """Main loop of `lshm record`. Pass an Event's `wait` as `sleep` to wake up promptly on stop."""
     from lshm.collectors.apps import AppsCollector
     from lshm.collectors.security import collect_security
     from lshm.collectors.system import SystemCollector
@@ -192,7 +192,7 @@ def run_headless(store: Store, cfg: Config, stop=lambda: False, log=print) -> No
     appcol.collect()  # prime per-process CPU counters
     last_sec = 0.0
     log(f"lshm recorder: writing to {store.path} every {cfg.history_interval:g}s")
-    time.sleep(1.0)
+    sleep(1.0)
     while not stop():
         t0 = time.time()
         snap = syscol.collect()
@@ -206,4 +206,4 @@ def run_headless(store: Store, cfg: Config, stop=lambda: False, log=print) -> No
                     log(f"new listening port: {p.key} ({p.process})")
             except Exception as exc:  # keep recording even if a check breaks
                 log(f"security check failed: {exc}")
-        time.sleep(max(cfg.history_interval - (time.time() - t0), 0.5))
+        sleep(max(cfg.history_interval - (time.time() - t0), 0.5))

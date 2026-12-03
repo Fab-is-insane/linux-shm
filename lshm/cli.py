@@ -9,6 +9,7 @@ import re
 import signal
 import stat
 import sys
+import threading
 import time
 from dataclasses import asdict
 from datetime import datetime
@@ -59,15 +60,12 @@ def cmd_record(args, cfg) -> int:
     if not lock.acquire():
         print(f"Another lshm recorder is already writing to {store.path}", file=sys.stderr)
         return 1
-    stopping = {"flag": False}
-
-    def _stop(*_):
-        stopping["flag"] = True
-
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    stopping = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+    signal.signal(signal.SIGINT, lambda *_: stopping.set())
     try:
-        run_headless(store, cfg, stop=lambda: stopping["flag"], log=lambda m: print(m, flush=True))
+        run_headless(store, cfg, stop=stopping.is_set, log=lambda m: print(m, flush=True),
+                     sleep=stopping.wait)
     finally:
         lock.release()
         store.close()
@@ -88,6 +86,9 @@ def cmd_report(args, cfg) -> int:
     insights = resource_insights(snap, apps, cfg) + (security_insights(sec) if sec else [])
     health = overall(insights)
     info = system_info()
+    notes = []
+    if sec:
+        notes = list(sec.notes) + ([sec.ssh.note] if sec.ssh.note else [])
 
     if args.json:
         out = {
@@ -109,7 +110,8 @@ def cmd_report(args, cfg) -> int:
             out["listening_ports"] = [asdict(p) for p in sec.ports]
             out["failed_units"] = [asdict(u) for u in sec.failed]
             out["oom_kills"] = [asdict(k) for k in sec.ooms]
-            out["ssh_failures_24h"] = sec.ssh.failures
+            out["ssh_failures_24h"] = sec.ssh.failures if sec.ssh.available else None
+            out["notes"] = notes
         print(json.dumps(out, indent=2, default=str))
     else:
         icon = {"ok": "✓", "info": "•", "warn": "!", "crit": "✗"}
@@ -124,6 +126,8 @@ def cmd_report(args, cfg) -> int:
         print("\nInsights:")
         for i in sorted(insights, key=lambda i: -SEVERITY_RANK[i.severity]):
             print(f"  {icon.get(i.severity, '•')} {i.text}")
+        for n in notes:
+            print(f"  ⓘ {n}")
         print(f"\nOverall health: {health}")
     return {"GOOD": 0, "FAIR": 1, "POOR": 2}[health]
 
@@ -147,7 +151,7 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart={exe} -m lshm record
+{env}ExecStart="{exe}" -m lshm record
 Restart=on-failure
 RestartSec=10
 Nice=10
@@ -164,7 +168,11 @@ def cmd_install_service(args, cfg) -> int:
     unit_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit = unit_dir / "lshm-record.service"
-    unit.write_text(SERVICE_TEMPLATE.format(exe=sys.executable), encoding="utf-8")
+    # Running from a clone (`python3 monitor.py`) rather than an install: `-m lshm` only
+    # resolves if systemd is told where the package lives.
+    pkg_root = Path(__file__).resolve().parent.parent
+    env = "" if pkg_root.name in ("site-packages", "dist-packages") else f'Environment="PYTHONPATH={pkg_root}"\n'
+    unit.write_text(SERVICE_TEMPLATE.format(exe=sys.executable, env=env), encoding="utf-8")
     print(f"Wrote {unit}")
     if args.no_enable:
         print("Enable it with: systemctl --user enable --now lshm-record.service")
@@ -199,14 +207,20 @@ def cmd_perms(args, cfg) -> int:
     print(f"{path}\n  {rwx}  ({mode:04o})  owner {owner}  group {group}")
     print(f"  owner : {rwx[1:4]}\n  group : {rwx[4:7]}\n  others: {rwx[7:10]}")
     warnings = []
-    if mode & stat.S_IWOTH:
+    is_dir = stat.S_ISDIR(st.st_mode)
+    if is_dir and mode & stat.S_IWOTH:
+        if mode & stat.S_ISVTX:
+            print("  • world-writable with sticky bit: anyone can create files, only owners can delete them"
+                  " (normal for shared dirs like /tmp)")
+        else:
+            warnings.append("world-writable directory without sticky bit: users can delete others' files")
+    elif mode & stat.S_IWOTH:
         warnings.append("world-writable: any user can modify it")
     if mode & stat.S_ISUID:
         warnings.append("setuid: runs with the owner's privileges")
     if mode & stat.S_ISGID:
-        warnings.append("setgid: runs with the group's privileges")
-    if stat.S_ISDIR(st.st_mode) and mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
-        warnings.append("world-writable directory without sticky bit: users can delete others' files")
+        warnings.append("setgid: new files inherit the directory's group" if is_dir
+                        else "setgid: runs with the group's privileges")
     for w in warnings:
         print(f"  ! {w}")
     return 0
